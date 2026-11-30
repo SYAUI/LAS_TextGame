@@ -1,6 +1,7 @@
 /* process.c - 用户进程、地址空间与进程等待 */
 #include "process.h"
 #include "elf.h"
+#include "sef.h"
 #include "vm.h"
 #include "pmm.h"
 #include "heap.h"
@@ -108,12 +109,17 @@ static void process_make_regs(process_t* p, regs_t* regs) {
     regs->ss = GDT_USER_DS_RPL3;
 }
 
+static int process_load_image(process_t* p, const uint8_t* data, size_t size) {
+    if (sef_probe(data, size)) return sef_load_image(p, data, size);
+    return elf_load_image(p, data, size);
+}
+
 static int process_start_elf(const char* name, const uint8_t* data, size_t size,
                              int parent_pid) {
     process_t* p = process_alloc(name, parent_pid);
     if (!p) return -1;
 
-    if (elf_load_image(p, data, size) != 0) {
+    if (process_load_image(p, data, size) != 0) {
         process_free(p);
         return -1;
     }
@@ -255,7 +261,7 @@ int process_exec(process_t* p, const char* image,
     vm_destroy_user_space(p->pml4, USER_SPACE_BASE,
                           USER_SPACE_TOP - USER_SPACE_BASE);
 
-    int r = elf_load_image(p, data, size);
+    int r = process_load_image(p, data, size);
     if (owned) kfree((void*)data);
     if (r != 0) return -2;
 

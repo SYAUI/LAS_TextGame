@@ -24,7 +24,7 @@ LDFLAGS  := -m elf_x86_64 -T src/linker.ld --build-id=none
 USER_CFLAGS  := -m64 -std=gnu11 -ffreestanding -fno-pie -nostdlib -nostdinc \
                 -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables \
                 -fcf-protection=none -fno-stack-clash-protection -mno-red-zone \
-                -mcmodel=large -Wall -Wextra -O2 -I$(INCLUDE)
+                -mcmodel=large -Wall -Wextra -O2 -I$(INCLUDE) -Iuser/stb_compat
 USER_LDFLAGS := -m elf_x86_64 -T user/user.ld -z max-page-size=0x1000 --build-id=none
 
 # 按功能分类的 C 源码目录
@@ -43,7 +43,8 @@ AP_TRAMP     := $(OUT)/ap_trampoline.bin
 AP_TRAMP_OBJ := $(OUT)/obj/ap_trampoline_blob.o
 
 USER_OBJS := $(OUT)/obj/user_init.o $(OUT)/obj/user_hello.o $(OUT)/obj/user_crash.o \
-             $(OUT)/obj/user_wm.o $(OUT)/obj/user_term.o $(OUT)/obj/user_clockapp.o
+             $(OUT)/obj/user_wm.o $(OUT)/obj/user_term.o $(OUT)/obj/user_clockapp.o \
+             $(OUT)/obj/user_files.o
 OBJS := $(ASM_OBJS) $(C_OBJS) $(USER_OBJS) $(AP_TRAMP_OBJ)
 
 ARTIFACTS := $(OUT)/boot.bin \
@@ -57,7 +58,8 @@ ARTIFACTS := $(OUT)/boot.bin \
 all: $(OUT)/soda.img
 
 images: $(OUT)/user/init.elf $(OUT)/user/vfs.elf $(OUT)/user/wm.elf \
-        $(OUT)/user/term.elf $(OUT)/user/clockapp.elf
+        $(OUT)/user/term.elf $(OUT)/user/clockapp.elf $(OUT)/user/files.elf \
+        $(OUT)/user/hello.sef $(OUT)/user/clockapp.sef
 	$(PYTHON) tools/mkfs_images.py
 
 # 确保默认数据盘存在，已有 disk.img 时保留用户数据
@@ -139,6 +141,9 @@ $(OUT)/user/vfs.elf: $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/vfs.o use
 $(OUT)/user/libgui.o: user/libgui.c user/libgui.h $(INCLUDE)/desktop.h $(INCLUDE)/font8x16.h | $(OUT)/user
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
+$(OUT)/user/icons.o: user/icons.c user/icons.h | $(OUT)/user
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
 $(OUT)/user/wm.o: user/wm.c user/lib.h user/libgui.h $(INCLUDE)/desktop.h | $(OUT)/user
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
@@ -148,14 +153,23 @@ $(OUT)/user/term.o: user/term.c user/lib.h user/libgui.h $(INCLUDE)/desktop.h | 
 $(OUT)/user/clockapp.o: user/clockapp.c user/lib.h user/libgui.h $(INCLUDE)/desktop.h | $(OUT)/user
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
-$(OUT)/user/wm.elf: $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/wm.o user/user.ld
-	$(LD) $(USER_LDFLAGS) $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/wm.o -o $@
+$(OUT)/user/files.o: user/files.c user/lib.h user/libgui.h user/icons.h user/image.h $(INCLUDE)/desktop.h | $(OUT)/user
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(OUT)/user/image.o: user/image.c user/image.h user/stb_image.h user/stb_compat/stddef.h user/stb_compat/string.h | $(OUT)/user
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(OUT)/user/wm.elf: $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/icons.o $(OUT)/user/wm.o user/user.ld
+	$(LD) $(USER_LDFLAGS) $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/icons.o $(OUT)/user/wm.o -o $@
 
 $(OUT)/user/term.elf: $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/term.o user/user.ld
 	$(LD) $(USER_LDFLAGS) $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/term.o -o $@
 
 $(OUT)/user/clockapp.elf: $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/clockapp.o user/user.ld
 	$(LD) $(USER_LDFLAGS) $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/clockapp.o -o $@
+
+$(OUT)/user/files.elf: $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/icons.o $(OUT)/user/image.o $(OUT)/user/files.o user/user.ld
+	$(LD) $(USER_LDFLAGS) $(OUT)/user/start.o $(OUT)/user/lib.o $(OUT)/user/libgui.o $(OUT)/user/icons.o $(OUT)/user/image.o $(OUT)/user/files.o -o $@
 
 $(OUT)/obj/user_init.o: $(OUT)/user/init.elf | $(OUT)
 	@mkdir -p $(dir $@)
@@ -164,6 +178,9 @@ $(OUT)/obj/user_init.o: $(OUT)/user/init.elf | $(OUT)
 $(OUT)/obj/user_hello.o: $(OUT)/user/hello.elf | $(OUT)
 	@mkdir -p $(dir $@)
 	$(OBJCOPY) -I binary -O elf64-x86-64 -B i386:x86-64 $< $@
+
+$(OUT)/user/%.sef: $(OUT)/user/%.elf tools/mksef.py
+	$(PYTHON) tools/mksef.py $< $@
 
 $(OUT)/obj/user_crash.o: $(OUT)/user/crash.elf | $(OUT)
 	@mkdir -p $(dir $@)
@@ -178,6 +195,10 @@ $(OUT)/obj/user_term.o: $(OUT)/user/term.elf | $(OUT)
 	$(OBJCOPY) -I binary -O elf64-x86-64 -B i386:x86-64 $< $@
 
 $(OUT)/obj/user_clockapp.o: $(OUT)/user/clockapp.elf | $(OUT)
+	@mkdir -p $(dir $@)
+	$(OBJCOPY) -I binary -O elf64-x86-64 -B i386:x86-64 $< $@
+
+$(OUT)/obj/user_files.o: $(OUT)/user/files.elf | $(OUT)
 	@mkdir -p $(dir $@)
 	$(OBJCOPY) -I binary -O elf64-x86-64 -B i386:x86-64 $< $@
 

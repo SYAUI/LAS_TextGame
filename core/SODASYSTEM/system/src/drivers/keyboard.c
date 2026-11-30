@@ -41,6 +41,8 @@ static const char kbd_shift[128] = {
 
 static int shift_down = 0;
 static int caps_lock  = 0;
+static int ctrl_down  = 0;
+static int alt_down   = 0;
 
 static void kbd_push(int c) {
     int next = (kbd_head + 1) % KBD_BUF_SIZE;
@@ -77,8 +79,14 @@ static void keyboard_irq(regs_t* r) {
     }
 
     if (sc == 0x58) { kbd_push(KEY_F12); return; }
+    if (sc == 0x3C) { kbd_push(KEY_F2); return; }
+    if (sc == 0x3F) { kbd_push(KEY_F5); return; }
     if (sc == 0x2A || sc == 0x36) { shift_down = 1; return; }
     if (sc == 0xAA || sc == 0xB6) { shift_down = 0; return; }
+    if (sc == 0x1D) { ctrl_down = 1; return; }
+    if (sc == 0x9D) { ctrl_down = 0; return; }
+    if (sc == 0x38) { alt_down = 1; return; }
+    if (sc == 0xB8) { alt_down = 0; return; }
     if (sc == 0x3A) { caps_lock ^= 1; return; }
     if (sc & 0x80) return;
 
@@ -92,6 +100,7 @@ static void keyboard_irq(regs_t* r) {
 void keyboard_init(void) {
     kbd_head = kbd_tail = 0;
     shift_down = caps_lock = 0;
+    ctrl_down = alt_down = 0;
     irq_install_handler(1, keyboard_irq);
     irq_unmask(1);
     while (inb(0x64) & 0x01) inb(0x60);
@@ -102,4 +111,9 @@ int keyboard_getchar(void) {
     int c = kbd_buf[kbd_tail];
     kbd_tail = (kbd_tail + 1) % KBD_BUF_SIZE;
     return c;
+}
+
+int keyboard_get_mods(void) {
+    return (shift_down ? 1 : 0) | (ctrl_down ? 2 : 0) |
+           (alt_down ? 4 : 0) | (caps_lock ? 8 : 0);
 }

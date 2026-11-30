@@ -206,7 +206,7 @@ void kmain(uint32_t boot_info_addr) {
 
     if (fb_init() != 0) terminal_initialize();
 
-    kprintf("SODA v0.19.0 - x86-64 long mode\n");
+    kprintf("SODA v0.20.0 - x86-64 long mode\n");
     kprintf("Boot: E820 + VFS + platform + net + smp + disk + desktop\n");
 
     idt_init();

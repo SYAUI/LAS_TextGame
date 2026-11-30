@@ -158,8 +158,55 @@ long u_desktop_mode(int on) {
     return syscall3(33, (long)on, 0, 0);
 }
 
+long u_key_mods(void) {
+    return syscall3(34, 0, 0, 0);
+}
+
+long u_uptime_ms(void) {
+    return syscall3(35, 0, 0, 0);
+}
+
+long u_poweroff(void) {
+    return syscall3(36, 0, 0, 0);
+}
+
 unsigned long u_strlen(const char* s) {
     unsigned long n = 0;
     while (s[n]) n++;
     return n;
+}
+
+
+void* memcpy(void* dst, const void* src, unsigned long n) {
+    unsigned char* d = (unsigned char*)dst;
+    const unsigned char* s = (const unsigned char*)src;
+    for (unsigned long i = 0; i < n; i++) d[i] = s[i];
+    return dst;
+}
+
+void* memset(void* dst, int c, unsigned long n) {
+    unsigned char* d = (unsigned char*)dst;
+    for (unsigned long i = 0; i < n; i++) d[i] = (unsigned char)c;
+    return dst;
+}
+
+int memcmp(const void* a, const void* b, unsigned long n) {
+    const unsigned char* x = (const unsigned char*)a;
+    const unsigned char* y = (const unsigned char*)b;
+    for (unsigned long i = 0; i < n; i++) {
+        if (x[i] != y[i]) return (int)x[i] - (int)y[i];
+    }
+    return 0;
+}
+
+unsigned long strlen(const char* s) {
+    unsigned long n = 0;
+    while (s && s[n]) n++;
+    return n;
+}
+
+
+int strcmp(const char* a, const char* b) {
+    while (*a && *a == *b) { a++; b++; }
+    return (int)(unsigned char)*a - (int)(unsigned char)*b;
 }

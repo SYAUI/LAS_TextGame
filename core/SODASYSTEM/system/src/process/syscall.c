@@ -8,6 +8,9 @@
 #include "vm.h"
 #include "vfs.h"
 #include "desktop_kernel.h"
+#include "keyboard.h"
+#include "clock.h"
+#include "power.h"
 
 #define MSR_EFER        0xC0000080ULL
 #define MSR_STAR        0xC0000081ULL
@@ -47,6 +50,9 @@
 #define SYS_MOUSE_GET    31
 #define SYS_RTC_GET      32
 #define SYS_DESKTOP_MODE 33
+#define SYS_KEY_MODS     34
+#define SYS_UPTIME_MS    35
+#define SYS_POWEROFF     36
 
 extern void syscall_entry(void);
 extern char __stack_top[];
@@ -429,6 +435,19 @@ regs_t* syscall_handler(regs_t* r) {
 
         case SYS_DESKTOP_MODE:
             desktop_set_mode((int)r->rdi);
+            r->rax = 0;
+            break;
+
+        case SYS_KEY_MODS:
+            r->rax = (uint64_t)keyboard_get_mods();
+            break;
+
+        case SYS_UPTIME_MS:
+            r->rax = (uint64_t)clock_ms();
+            break;
+
+        case SYS_POWEROFF:
+            poweroff();
             r->rax = 0;
             break;
 

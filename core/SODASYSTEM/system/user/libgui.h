@@ -30,6 +30,8 @@ void gui_gradient_v(gui_canvas_t* c, int x, int y, int w, int h,
                     unsigned int top, unsigned int bottom);
 void gui_blit(gui_canvas_t* c, int x, int y, int w, int h,
               const unsigned int* src, int src_stride, int sx, int sy);
+void gui_draw_icon(gui_canvas_t* c, int x, int y, int size,
+                   const unsigned int* icon);
 void gui_char(gui_canvas_t* c, int x, int y, char ch,
               unsigned int fg, unsigned int bg, int scale);
 void gui_text(gui_canvas_t* c, int x, int y, const char* text,

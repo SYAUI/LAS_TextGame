@@ -5,6 +5,8 @@ Text Game Engine project
 
 ## Libraries
 
+此处内容为本项目所使用及致谢的第三方库：
+
 [imgui](https://github.com/ocornut/imgui)
 
 FFmpeg

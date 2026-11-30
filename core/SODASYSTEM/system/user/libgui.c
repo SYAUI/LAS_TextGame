@@ -148,6 +148,27 @@ void gui_blit(gui_canvas_t* c, int x, int y, int w, int h,
     }
 }
 
+void gui_draw_icon(gui_canvas_t* c, int x, int y, int size,
+                   const unsigned int* icon) {
+    if (!c || !icon || size <= 0) return;
+    for (int dy = 0; dy < size; dy++) {
+        int sy = dy * 32 / size;
+        for (int dx = 0; dx < size; dx++) {
+            int sx = dx * 32 / size;
+            unsigned int p = icon[sy * 32 + sx];
+            unsigned int a = p >> 24;
+            if (a == 0) continue;
+            unsigned int color = p & 0x00FFFFFFu;
+            int px = x + dx;
+            int py = y + dy;
+            if (px < 0 || py < 0 || px >= c->width || py >= c->height) continue;
+            unsigned int* dst = &c->pixels[(unsigned long)py * (unsigned long)c->stride + (unsigned long)px];
+            if (a == 255) *dst = color;
+            else *dst = gui_blend(color, *dst, a);
+        }
+    }
+}
+
 void gui_char(gui_canvas_t* c, int x, int y, char ch,
               unsigned int fg, unsigned int bg, int scale) {
     if (!c) return;

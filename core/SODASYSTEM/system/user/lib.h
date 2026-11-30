@@ -14,6 +14,11 @@ long u_yield(void);
 long u_sleep(unsigned long ms);
 
 unsigned long u_strlen(const char* s);
+void* memcpy(void* dst, const void* src, unsigned long n);
+void* memset(void* dst, int c, unsigned long n);
+int memcmp(const void* a, const void* b, unsigned long n);
+unsigned long strlen(const char* s);
+int strcmp(const char* a, const char* b);
 
 #define U_O_RDONLY 0x0000
 #define U_O_WRONLY 0x0001
@@ -25,15 +30,17 @@ unsigned long u_strlen(const char* s);
 #define U_SEEK_CUR 1
 #define U_SEEK_END 2
 
+#define U_NAME_MAX 256
+
 typedef struct {
     unsigned int type;
     unsigned int size;
     unsigned int cluster;
-    char name[13];
+    char name[U_NAME_MAX];
 } u_stat_t;
 
 typedef struct {
-    char name[13];
+    char name[U_NAME_MAX];
     unsigned char type;
     unsigned int size;
     unsigned int cluster;
@@ -67,5 +74,8 @@ long u_key_poll(void);
 long u_mouse_get(soda_mouse_t* mouse);
 long u_rtc_get(soda_rtc_t* t);
 long u_desktop_mode(int on);
+long u_key_mods(void);
+long u_uptime_ms(void);
+long u_poweroff(void);
 
 #endif

@@ -16,8 +16,11 @@
 #define KEY_PGDN     0x108
 #define KEY_ESC      0x109
 #define KEY_F12      0x10A
+#define KEY_F2       0x10B
+#define KEY_F5       0x10C
 
 void keyboard_init(void);
 int  keyboard_getchar(void);      /* -1 = 无输入 */
+int  keyboard_get_mods(void);     /* bit0 shift, bit1 ctrl, bit2 alt, bit3 caps */
 
 #endif

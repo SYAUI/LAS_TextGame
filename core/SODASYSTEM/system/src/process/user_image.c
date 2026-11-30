@@ -13,6 +13,8 @@ extern const uint8_t _binary_out_user_term_elf_start[];
 extern const uint8_t _binary_out_user_term_elf_end[];
 extern const uint8_t _binary_out_user_clockapp_elf_start[];
 extern const uint8_t _binary_out_user_clockapp_elf_end[];
+extern const uint8_t _binary_out_user_files_elf_start[];
+extern const uint8_t _binary_out_user_files_elf_end[];
 
 typedef struct {
     const char* name;
@@ -27,6 +29,7 @@ static const user_image_t images[] = {
     { "soda-wm", _binary_out_user_wm_elf_start, _binary_out_user_wm_elf_end },
     { "soda-term", _binary_out_user_term_elf_start, _binary_out_user_term_elf_end },
     { "soda-clock", _binary_out_user_clockapp_elf_start, _binary_out_user_clockapp_elf_end },
+    { "soda-files", _binary_out_user_files_elf_start, _binary_out_user_files_elf_end },
 };
 
 int user_image_lookup(const char* name, const uint8_t** data, size_t* size) {

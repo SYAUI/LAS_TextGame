@@ -160,7 +160,7 @@ static void cmd_help(void) {
     kprintf("  stat <path>         - show file status\n");
     kprintf("  rename <old> <new>  - rename in the same directory\n");
     kprintf("  rm <file>           - delete file or empty directory\n");
-    kprintf("  run <elf>           - load and run a user ELF from VFS\n");
+    kprintf("  run <elf|sef>       - load and run an ELF or SEF from VFS\n");
     kprintf("  soda-desktop        - start the SODA graphical desktop\n");
     kprintf("  mount / df / bpb    - show filesystem information\n");
     kprintf("  lspci               - list PCI devices\n");
@@ -641,7 +641,7 @@ static void execute(char* line) {
     }
 
     if (strcmp(argv[0], "run") == 0) {
-        if (argc < 2) { kprintf("usage: run <elf>\n"); return; }
+        if (argc < 2) { kprintf("usage: run <elf|sef>\n"); return; }
         int pid = process_create_from_file(argv[1], "user");
         if (pid < 0) {
             kprintf("run: failed to load %s\n", argv[1]);

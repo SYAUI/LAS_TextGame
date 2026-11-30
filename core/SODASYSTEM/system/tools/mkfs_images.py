@@ -45,6 +45,28 @@ def prepare_files():
             big[i] = (i * 37 + 11) & 0xFF
         write_file(TMP / name, big)
 
+    w = h = 64
+    row = (w * 3 + 3) & ~3
+    pixels = bytearray()
+    for y in range(h - 1, -1, -1):
+        line = bytearray()
+        for x in range(w):
+            if (x // 8 + y // 8) & 1:
+                line += bytes((30, 120, 220))
+            else:
+                line += bytes((240, 180, 40))
+        line += b"\x00" * (row - len(line))
+        pixels += line
+    size = 54 + len(pixels)
+    bmp = bytearray()
+    bmp += b"BM" + size.to_bytes(4, "little") + b"\x00\x00\x00\x00" + (54).to_bytes(4, "little")
+    bmp += (40).to_bytes(4, "little") + w.to_bytes(4, "little") + h.to_bytes(4, "little")
+    bmp += (1).to_bytes(2, "little") + (24).to_bytes(2, "little")
+    bmp += (0).to_bytes(4, "little") + len(pixels).to_bytes(4, "little")
+    bmp += (2835).to_bytes(4, "little") * 2 + (0).to_bytes(4, "little") * 2
+    bmp += pixels
+    write_file(TMP / "PIC.BMP", bmp)
+
 
 def populate(target, offset_bytes=0, big_name="BIG.BIN"):
     base = str(target)
@@ -57,10 +79,16 @@ def populate(target, offset_bytes=0, big_name="BIG.BIN"):
     run(["mcopy", "-i", base, str(OUT / "user" / "init.elf"), "::/INIT.ELF"])
     run(["mcopy", "-i", base, str(OUT / "user" / "vfs.elf"), "::/VFS.ELF"])
     for src, dst in (("wm.elf", "WM.ELF"), ("term.elf", "TERM.ELF"),
-                     ("clockapp.elf", "CLOCK.ELF")):
+                     ("clockapp.elf", "CLOCK.ELF"),
+                     ("files.elf", "FILES.ELF"),
+                     ("hello.sef", "HELLO.SEF"),
+                     ("clockapp.sef", "CLOCK.SEF")):
         p = OUT / "user" / src
         if p.exists():
             run(["mcopy", "-i", base, str(p), "::/" + dst])
+    run(["mcopy", "-i", base, str(TMP / "PIC.BMP"), "::/PIC.BMP"])
+    run(["mcopy", "-i", base, str(ROOT / "src/bin/test/PIC.PNG"), "::/PIC.PNG"])
+    run(["mcopy", "-i", base, str(ROOT / "src/bin/test/PIC.JPG"), "::/PIC.JPG"])
     run(["mcopy", "-i", base, str(TMP / "NOTE.TXT"), "::/DOCS/NOTE.TXT"])
 
 
