@@ -6,6 +6,16 @@
 #include "lib.h"
 #include "kernel.h"
 
+typedef struct {
+    int used;
+    char path[32];
+    char dev[16];
+    char fs[16];
+    uint32_t partition;
+    vfs_fs_t* fs_ptr;
+    vfs_node_t* root_node;
+} vfs_mount_t;
+
 static vfs_fs_t*   root_fs;
 static vfs_node_t* cwd_node;
 static char        cwd_path[256];
@@ -13,6 +23,33 @@ static int         mounted;
 static int         current_partition;
 static part_table_type_t current_table;
 static char        current_bdev[16];
+
+static vfs_mount_t mounts[VFS_MAX_MOUNTS];
+static int         mount_count;
+
+static int vfs_streq(const char* a, const char* b) {
+    if (!a || !b) return 0;
+    while (*a && *a == *b) { a++; b++; }
+    return *a == 0 && *b == 0;
+}
+
+static void vfs_clear_mounts(void) {
+    for (int i = 1; i < mount_count; i++) {
+        if (mounts[i].used) {
+            if (mounts[i].root_node) vfs_node_free(mounts[i].root_node);
+            if (mounts[i].fs_ptr) {
+                if (mounts[i].fs_ptr->destroy)
+                    mounts[i].fs_ptr->destroy(mounts[i].fs_ptr);
+                block_device_t* owned = mounts[i].fs_ptr->bdev_owned
+                                      ? mounts[i].fs_ptr->bdev : 0;
+                kfree(mounts[i].fs_ptr);
+                if (owned) kfree(owned);
+            }
+        }
+    }
+    for (int i = 0; i < VFS_MAX_MOUNTS; i++) mounts[i].used = 0;
+    mount_count = 0;
+}
 
 static vfs_node_t* node_dup(const vfs_node_t* n) {
     if (!n) return 0;
@@ -28,6 +65,8 @@ void vfs_init(void) {
     current_partition = -1;
     current_table = PART_TABLE_NONE;
     current_bdev[0] = 0;
+    mount_count = 0;
+    for (int i = 0; i < VFS_MAX_MOUNTS; i++) mounts[i].used = 0;
 }
 
 static void vfs_set_root(vfs_fs_t* fs, int partition,
@@ -44,10 +83,26 @@ static void vfs_set_root(vfs_fs_t* fs, int partition,
         current_bdev[i] = bdev_name[i];
     }
     current_bdev[i] = 0;
+
+    for (int m = 0; m < VFS_MAX_MOUNTS; m++) mounts[m].used = 0;
+    mount_count = 0;
+    mounts[0].used = 1;
+    mounts[0].path[0] = '/';
+    mounts[0].path[1] = 0;
+    for (int k = 0; k < 15 && current_bdev[k]; k++) mounts[0].dev[k] = current_bdev[k];
+    mounts[0].dev[15] = 0;
+    int j = 0;
+    for (; root_fs->name[j] && j < 15; j++) mounts[0].fs[j] = root_fs->name[j];
+    mounts[0].fs[j] = 0;
+    mounts[0].partition = (uint32_t)partition;
+    mounts[0].fs_ptr = fs;
+    mounts[0].root_node = fs->root;
+    mount_count = 1;
 }
 
 static void vfs_drop_current(void) {
     if (!root_fs) return;
+    vfs_clear_mounts();
     if (cwd_node && cwd_node != root_fs->root) vfs_node_free(cwd_node);
     if (root_fs->root) vfs_node_free(root_fs->root);
     if (root_fs->destroy) root_fs->destroy(root_fs);
@@ -125,6 +180,90 @@ int vfs_mount_root(void) {
 
     vfs_set_root(fs, partition, table->type, fs->bdev->name);
     partition_free(table);
+    vfs_mount_all();
+    return VFS_OK;
+}
+
+static int vfs_mount_add(vfs_fs_t* fs, const block_device_t* bdev,
+                          int partition) {
+    if (!fs || !bdev || mount_count >= VFS_MAX_MOUNTS) return -1;
+    for (int i = 0; i < mount_count; i++) {
+        if (mounts[i].used && vfs_streq(mounts[i].dev, bdev->name)) return 0;
+    }
+    vfs_mount_t* m = &mounts[mount_count];
+    m->used = 1;
+    m->path[0] = '/'; m->path[1] = 'm'; m->path[2] = 'n'; m->path[3] = 't';
+    m->path[4] = '/';
+    int p = 5;
+    for (int i = 0; bdev->name[i] && p < 31; i++) m->path[p++] = bdev->name[i];
+    m->path[p] = 0;
+    int i = 0;
+    for (; bdev->name[i] && i < 15; i++) m->dev[i] = bdev->name[i];
+    m->dev[i] = 0;
+    i = 0;
+    for (; fs->name[i] && i < 15; i++) m->fs[i] = fs->name[i];
+    m->fs[i] = 0;
+    m->partition = (uint32_t)partition;
+    m->fs_ptr = fs;
+    m->root_node = fs->root;
+    mount_count++;
+    return 1;
+}
+
+int vfs_mount_all(void) {
+    if (!mounted || !root_fs) return VFS_ERR_NOTMOUNT;
+    block_device_t* disk = blockdev_disk();
+    if (!disk || !disk->present) return VFS_ERR_NOTMOUNT;
+
+    part_table_t* table = 0;
+    if (partition_scan(disk, &table) != 0 || !table) return VFS_ERR_IO;
+    if (table->type == PART_TABLE_NONE) {
+        partition_free(table);
+        return mount_count;
+    }
+
+    for (uint32_t i = 0; i < PART_MAX_ENTRIES; i++) {
+        part_entry_t* p = &table->entries[i];
+        if (!p->used) continue;
+        if (p->number == current_partition) continue;
+        if (mount_count >= VFS_MAX_MOUNTS) break;
+        block_device_t* bdev = vfs_part_bdev(disk, p);
+        if (!bdev) continue;
+        if (fs_probe(bdev) == FS_TYPE_NONE) {
+            kfree(bdev);
+            continue;
+        }
+        vfs_fs_t* fs = fs_mount(bdev);
+        if (!fs) {
+            kfree(bdev);
+            continue;
+        }
+        fs->bdev_owned = 1;
+        if (vfs_mount_add(fs, bdev, p->number) < 0) {
+            if (fs->destroy) fs->destroy(fs);
+            kfree(fs);
+            kfree(bdev);
+        }
+    }
+    partition_free(table);
+    return mount_count;
+}
+
+int vfs_mount_count(void) { return mount_count; }
+
+int vfs_mount_info_at(int index, vfs_mount_info_t* out) {
+    if (!out || index < 0 || index >= mount_count || !mounts[index].used)
+        return VFS_ERR_NOENT;
+    int i = 0;
+    for (; mounts[index].path[i] && i < 31; i++) out->path[i] = mounts[index].path[i];
+    out->path[i] = 0;
+    i = 0;
+    for (; mounts[index].dev[i] && i < 15; i++) out->dev[i] = mounts[index].dev[i];
+    out->dev[i] = 0;
+    i = 0;
+    for (; mounts[index].fs[i] && i < 15; i++) out->fs[i] = mounts[index].fs[i];
+    out->fs[i] = 0;
+    out->partition = mounts[index].partition;
     return VFS_OK;
 }
 
@@ -183,6 +322,7 @@ int vfs_mount_partition(int number) {
     fs->bdev_owned = owned;
     vfs_set_root(fs, number, table_type, bdev->name);
     partition_free(table);
+    vfs_mount_all();
     return VFS_OK;
 }
 
@@ -200,6 +340,13 @@ void vfs_print_info(void) {
     kprintf("VFS: table=%s, partition=%d, bdev=%s\n",
             partition_table_name(current_table),
             current_partition, current_bdev);
+    kprintf("Mounts: %d\n", mount_count);
+    for (int i = 0; i < mount_count; i++) {
+        if (!mounts[i].used) continue;
+        kprintf("  %-18s %-10s %-6s p%u\n",
+                mounts[i].path, mounts[i].dev, mounts[i].fs,
+                (unsigned int)mounts[i].partition);
+    }
     if (root_fs->info) root_fs->info(root_fs);
 }
 
@@ -212,8 +359,15 @@ const char* vfs_current_table(void) {
 }
 
 int vfs_sync(void) {
-    if (!mounted || !root_fs || !root_fs->sync) return VFS_ERR_NOTMOUNT;
-    return root_fs->sync(root_fs);
+    if (!mounted || !root_fs) return VFS_ERR_NOTMOUNT;
+    int result = VFS_OK;
+    for (int i = 0; i < mount_count; i++) {
+        if (!mounts[i].used || !mounts[i].fs_ptr || !mounts[i].fs_ptr->sync)
+            continue;
+        int r = mounts[i].fs_ptr->sync(mounts[i].fs_ptr);
+        if (r != VFS_OK) result = r;
+    }
+    return result;
 }
 
 vfs_node_t* vfs_node_new(vfs_fs_t* fs, uint8_t type, uint32_t cluster,
@@ -302,27 +456,57 @@ static int split_path(const char* path, char* dir, int dir_size,
     return VFS_OK;
 }
 
+static vfs_mount_t* vfs_find_mount(const char* path, const char** rest) {
+    vfs_mount_t* best = 0;
+    int best_len = -1;
+    for (int i = 0; i < mount_count; i++) {
+        if (!mounts[i].used) continue;
+        int len = 0;
+        while (mounts[i].path[len]) len++;
+        int ok = 1;
+        for (int k = 0; k < len; k++) {
+            if (path[k] != mounts[i].path[k]) { ok = 0; break; }
+        }
+        if (!ok) continue;
+        if (len > 1 && path[len] != 0 && path[len] != '/') continue;
+        if (len > best_len) {
+            best = &mounts[i];
+            best_len = len;
+        }
+    }
+    if (!best) return 0;
+    const char* p = path + best_len;
+    while (*p == '/') p++;
+    *rest = p;
+    return best;
+}
+
 static int resolve_node(const char* path, vfs_node_t** out) {
-    if (!mounted || !root_fs) return VFS_ERR_NOTMOUNT;
+    if (!mounted || !root_fs || !cwd_node) return VFS_ERR_NOTMOUNT;
     if (!path || !*path) {
         *out = node_dup(cwd_node);
         return *out ? VFS_OK : VFS_ERR_NOMEM;
     }
 
-    vfs_node_t* start;
-    const char* p = path;
-    if (*p == '/') {
-        start = root_fs->root;
-        while (*p == '/') p++;
+    vfs_fs_t* fs;
+    vfs_node_t* cur;
+    const char* p;
+    if (path[0] == '/') {
+        const char* rest = 0;
+        vfs_mount_t* m = vfs_find_mount(path, &rest);
+        if (!m || !m->root_node) return VFS_ERR_NOENT;
+        fs = m->fs_ptr;
+        cur = node_dup(m->root_node);
+        p = rest;
         if (!*p) {
-            *out = node_dup(start);
-            return *out ? VFS_OK : VFS_ERR_NOMEM;
+            *out = cur;
+            return cur ? VFS_OK : VFS_ERR_NOMEM;
         }
     } else {
-        start = cwd_node;
+        fs = cwd_node->fs;
+        cur = node_dup(cwd_node);
+        p = path;
     }
-
-    vfs_node_t* cur = node_dup(start);
     if (!cur) return VFS_ERR_NOMEM;
 
     while (*p) {
@@ -339,7 +523,7 @@ static int resolve_node(const char* path, vfs_node_t** out) {
         if (comp[0] == '.' && comp[1] == 0) continue;
 
         vfs_node_t* next = 0;
-        int r = root_fs->lookup(root_fs, cur, comp, &next);
+        int r = fs->lookup(fs, cur, comp, &next);
         if (r != VFS_OK) {
             vfs_node_free(cur);
             return r;
@@ -385,7 +569,7 @@ vfs_file_t* vfs_open_path(const char* path, uint32_t flags) {
         r = resolve_parent(path, &parent, name);
         if (r != VFS_OK) return 0;
 
-        r = root_fs->create(root_fs, parent, name, VFS_TYPE_FILE, &node);
+        r = parent->fs->create(parent->fs, parent, name, VFS_TYPE_FILE, &node);
         vfs_node_free(parent);
         if (r != VFS_OK) return 0;
     } else if (r != VFS_OK) {
@@ -400,7 +584,7 @@ vfs_file_t* vfs_open_path(const char* path, uint32_t flags) {
     }
 
     if ((flags & VFS_O_TRUNC) && node->type == VFS_TYPE_FILE) {
-        if (root_fs->truncate(root_fs, node, 0) != VFS_OK) {
+        if (node->fs->truncate(node->fs, node, 0) != VFS_OK) {
             vfs_node_free(node);
             return 0;
         }
@@ -422,7 +606,7 @@ long vfs_read_file(vfs_file_t* file, void* buf, uint32_t len) {
     uint64_t remain = file->node->size - file->offset;
     if (len > remain) len = (uint32_t)remain;
 
-    int r = root_fs->read(root_fs, file->node, file->offset, buf, len);
+    int r = file->node->fs->read(file->node->fs, file->node, file->offset, buf, len);
     if (r < 0) return r;
     file->offset += (uint32_t)r;
     return r;
@@ -434,7 +618,7 @@ long vfs_write_file(vfs_file_t* file, const void* buf, uint32_t len) {
     if (file->node->type != VFS_TYPE_FILE) return -1;
     if (len == 0) return 0;
 
-    int r = root_fs->write(root_fs, file->node, file->offset, buf, len);
+    int r = file->node->fs->write(file->node->fs, file->node, file->offset, buf, len);
     if (r < 0) return r;
     file->offset += (uint32_t)r;
     return r;
@@ -459,7 +643,7 @@ int vfs_readdir_file(vfs_file_t* file, vfs_dirent_t* out) {
     if (!file || !file->node || !root_fs) return -1;
     if (file->node->type != VFS_TYPE_DIR) return -1;
 
-    int r = root_fs->readdir(root_fs, file->node, (uint32_t)file->offset, out);
+    int r = file->node->fs->readdir(file->node->fs, file->node, (uint32_t)file->offset, out);
     if (r == 1) file->offset++;
     return r;
 }
@@ -488,7 +672,7 @@ int vfs_mkdir_path(const char* path) {
     if (r != VFS_OK) return r;
 
     vfs_node_t* out = 0;
-    r = root_fs->mkdir(root_fs, parent, name, &out);
+    r = parent->fs->mkdir(parent->fs, parent, name, &out);
     vfs_node_free(out);
     vfs_node_free(parent);
     return r;
@@ -500,7 +684,7 @@ int vfs_unlink_path(const char* path) {
     int r = resolve_parent(path, &parent, name);
     if (r != VFS_OK) return r;
 
-    r = root_fs->unlink(root_fs, parent, name);
+    r = parent->fs->unlink(parent->fs, parent, name);
     vfs_node_free(parent);
     return r;
 }
@@ -519,13 +703,21 @@ int vfs_rename_path(const char* oldpath, const char* newpath) {
         return r;
     }
 
-    r = root_fs->rename(root_fs, olddir, oldname, newdir, newname);
+    if (olddir->fs != newdir->fs) r = VFS_ERR_INVAL;
+    else r = olddir->fs->rename(olddir->fs, olddir, oldname, newdir, newname);
     vfs_node_free(olddir);
     vfs_node_free(newdir);
     return r;
 }
 
 int vfs_chdir(const char* path) {
+    if (path && path[0] == '.' && path[1] == '.' && path[2] == 0 &&
+        cwd_path[0] == '/' && cwd_path[1] == 'm' && cwd_path[2] == 'n' &&
+        cwd_path[3] == 't' && cwd_path[4] == '/' && cwd_path[5]) {
+        int rest = 5;
+        while (cwd_path[rest] && cwd_path[rest] != '/') rest++;
+        if (cwd_path[rest] == 0) path = "/";
+    }
     vfs_node_t* n = 0;
     int r = resolve_node(path, &n);
     if (r != VFS_OK) return r;
@@ -534,7 +726,7 @@ int vfs_chdir(const char* path) {
         return VFS_ERR_NOTDIR;
     }
 
-    if (cwd_node && cwd_node != root_fs->root) vfs_node_free(cwd_node);
+    if (cwd_node && cwd_node != cwd_node->fs->root) vfs_node_free(cwd_node);
     cwd_node = n;
 
     if (path && path[0] == '/') {
@@ -582,6 +774,16 @@ void vfs_getcwd(char* buf, int size) {
 }
 
 int vfs_ls(const char* path) {
+    if (path && (vfs_streq(path, "/mnt") || vfs_streq(path, "/mnt/"))) {
+        kprintf("Mounts: %d\n", mount_count);
+        for (int i = 0; i < mount_count; i++) {
+            if (!mounts[i].used) continue;
+            kprintf("  %-18s %-10s %-6s p%u\n",
+                    mounts[i].path, mounts[i].dev, mounts[i].fs,
+                    (unsigned int)mounts[i].partition);
+        }
+        return VFS_OK;
+    }
     vfs_node_t* dir = 0;
     int r = resolve_node(path, &dir);
     if (r != VFS_OK) return r;
@@ -600,7 +802,7 @@ int vfs_ls(const char* path) {
     uint32_t idx = 0;
     int count = 0;
     for (;;) {
-        r = root_fs->readdir(root_fs, dir, idx, &de);
+        r = dir->fs->readdir(dir->fs, dir, idx, &de);
         if (r != 1) break;
         idx++;
         kprintf("  %-12s %s %8u  start=%u\n",

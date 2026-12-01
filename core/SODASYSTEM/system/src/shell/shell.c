@@ -162,7 +162,7 @@ static void cmd_help(void) {
     kprintf("  rm <file>           - delete file or empty directory\n");
     kprintf("  run <elf|sef>       - load and run an ELF or SEF from VFS\n");
     kprintf("  soda-desktop        - start the SODA graphical desktop\n");
-    kprintf("  mount / df / bpb    - show filesystem information\n");
+    kprintf("  mount / mounts     - show filesystem information and mounts\n");
     kprintf("  lspci               - list PCI devices\n");
     kprintf("  acpi / apic / hpet  - platform controller info\n");
     kprintf("  date                - read CMOS RTC\n");
@@ -185,7 +185,7 @@ static void cmd_help(void) {
     kprintf("  partcreate <start_mb> <size_mb> <type> - create partition\n");
     kprintf("  partcreate <size_mb> <type> - create at first free space\n");
     kprintf("  partdelete <n>      - delete partition n\n");
-    kprintf("  mount [n]           - show or switch root partition (0=whole disk)\n");
+    kprintf("  mount [n]           - show mounts or switch root partition (0=whole disk)\n");
     kprintf("  sync                - flush current filesystem\n");
     kprintf("  hexdump <lba>       - dump raw sector\n");
     kprintf("  halt                - halt the system\n");
@@ -604,6 +604,11 @@ static void execute(char* line) {
         int r = vfs_unlink_path(argv[1]);
         if (r == VFS_OK) kprintf("Deleted %s.\n", argv[1]);
         else             fs_error(r);
+        return;
+    }
+
+    if (strcmp(argv[0], "mounts") == 0) {
+        vfs_print_info();
         return;
     }
 

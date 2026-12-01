@@ -93,6 +93,8 @@ void serial_enable_rx(void) {
 }
 
 int serial_getchar(void) {
+    if (rx_head == rx_tail && (inb(COM1_PORT + 5) & 0x01))
+        serial_push((uint8_t)inb(COM1_PORT));
     if (rx_head == rx_tail) return -1;
     uint8_t c = rx_buffer[rx_tail];
     rx_tail = (rx_tail + 1) % SERIAL_BUF;

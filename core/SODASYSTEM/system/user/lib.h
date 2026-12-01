@@ -78,4 +78,14 @@ long u_key_mods(void);
 long u_uptime_ms(void);
 long u_poweroff(void);
 
+#define U_MOUNT_MAX 8
+typedef struct {
+    char path[32];
+    char dev[16];
+    char fs[16];
+    unsigned int partition;
+} u_mount_t;
+
+long u_mounts(u_mount_t* out, int max);
+
 #endif

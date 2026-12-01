@@ -7,6 +7,14 @@
 
 #define VFS_NAME_MAX 256
 #define VFS_MAX_FDS  16
+#define VFS_MAX_MOUNTS 8
+
+typedef struct {
+    char     path[32];
+    char     dev[16];
+    char     fs[16];
+    uint32_t partition;
+} vfs_mount_info_t;
 
 #define VFS_TYPE_FILE 1
 #define VFS_TYPE_DIR  2
@@ -100,7 +108,10 @@ struct vfs_fs {
 
 void vfs_init(void);
 int  vfs_mount_root(void);
+int  vfs_mount_all(void);
 int  vfs_mount_partition(int number);
+int  vfs_mount_count(void);
+int  vfs_mount_info_at(int index, vfs_mount_info_t* out);
 int  vfs_mounted(void);
 int  vfs_current_partition(void);
 const char* vfs_current_table(void);

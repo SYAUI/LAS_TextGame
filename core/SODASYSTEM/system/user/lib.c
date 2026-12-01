@@ -170,6 +170,11 @@ long u_poweroff(void) {
     return syscall3(36, 0, 0, 0);
 }
 
+long u_mounts(u_mount_t* out, int max) {
+    if (!out || max <= 0) return -1;
+    return syscall3(37, (long)out, (long)max, 0);
+}
+
 unsigned long u_strlen(const char* s) {
     unsigned long n = 0;
     while (s[n]) n++;

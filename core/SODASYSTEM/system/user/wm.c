@@ -34,11 +34,7 @@ typedef struct {
 
 static wm_icon_t desk_icons[WM_MAX_ICONS] = {
     { 1, WM_ICON_FILES, "My Computer",  "/",         16, 20, 0, 1 },
-    { 1, WM_ICON_FILES, "My Documents", "/DOCS",     16, 92, 0, 1 },
-    { 1, WM_ICON_TERM,  "Terminal",     "",          16, 164, 0, 1 },
-    { 1, WM_ICON_CLOCK, "Clock",        "",          16, 236, 0, 1 },
-    { 1, WM_ICON_SEF,   "SEF Clock",    "/CLOCK.SEF",16, 308, 0, 1 },
-    { 1, WM_ICON_FILES, "Files",        "/",         16, 380, 0, 1 },
+    { 1, WM_ICON_TERM,  "Terminal",     "",          16, 92, 0, 1 },
 };
 
 static int last_buttons;

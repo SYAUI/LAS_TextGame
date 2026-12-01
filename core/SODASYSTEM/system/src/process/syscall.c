@@ -53,6 +53,7 @@
 #define SYS_KEY_MODS     34
 #define SYS_UPTIME_MS    35
 #define SYS_POWEROFF     36
+#define SYS_MOUNTS       37
 
 extern void syscall_entry(void);
 extern char __stack_top[];
@@ -450,6 +451,23 @@ regs_t* syscall_handler(regs_t* r) {
             poweroff();
             r->rax = 0;
             break;
+
+        case SYS_MOUNTS: {
+            vfs_mount_info_t list[VFS_MAX_MOUNTS];
+            int n = vfs_mount_count();
+            int max = (int)r->rsi;
+            if (n < 0) n = 0;
+            if (n > VFS_MAX_MOUNTS) n = VFS_MAX_MOUNTS;
+            if (max > 0 && n > max) n = max;
+            for (int i = 0; i < n; i++)
+                vfs_mount_info_at(i, &list[i]);
+            if (copy_to_user(p, r->rdi, list,
+                             (size_t)n * sizeof(vfs_mount_info_t)) != 0)
+                r->rax = (uint64_t)-1;
+            else
+                r->rax = (uint64_t)n;
+            break;
+        }
 
         default:
             r->rax = (uint64_t)-1;

@@ -1,6 +1,7 @@
 /* kernel.c - 内核主体、控制台路由与初始化顺序 */
 #include "types.h"
 #include "kernel.h"
+#include "soda_pv.h"
 #include "lib.h"
 #include "idt.h"
 #include "keyboard.h"
@@ -208,6 +209,10 @@ void kmain(uint32_t boot_info_addr) {
 
     kprintf("SODA v0.20.0 - x86-64 long mode\n");
     kprintf("Boot: E820 + VFS + platform + net + smp + disk + desktop\n");
+#if SODA_DEBUG
+    if (soda_pv_probe())
+        kprintf("PV: SODA-VM detected\n");
+#endif
 
     idt_init();
     pic_remap();
@@ -269,6 +274,8 @@ void kmain(uint32_t boot_info_addr) {
     } else {
         kprintf("Storage: ATA error %d\n", ata_r);
     }
+    if (vfs_mounted())
+        kprintf("Mounts: %d\n", vfs_mount_count());
 
     net_init();
 

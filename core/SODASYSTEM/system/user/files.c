@@ -63,6 +63,8 @@ static fm_entry_t entries[FM_MAX_ENTRIES];
 static int entry_count;
 static int dir_fd = -1;
 static int loading;
+static u_mount_t u_mounts_list[U_MOUNT_MAX];
+static int u_mount_count;
 static int truncated;
 static char cwd[256] = "/";
 static char address[256] = "/";
@@ -157,6 +159,12 @@ static void path_join(char* out, const char* dir, const char* name) {
     }
 }
 static void path_parent(char* out, const char* path) {
+    if (path && path[0] == '/' && path[1] == 'm' && path[2] == 'n' &&
+        path[3] == 't' && path[4] == '/' && path[5]) {
+        int rest = 5;
+        while (path[rest] && path[rest] != '/') rest++;
+        if (path[rest] == 0) { scopy(out, "/", 256); return; }
+    }
     char tmp[256];
     scopy(tmp, path, 256);
     int n = slen(tmp);
@@ -933,6 +941,14 @@ static void render(void) {
     gui_text(&c, 32, 228, "Floppy A:", gui_rgb(0, 0, 0), gui_rgb(210, 210, 210), 1);
     gui_draw_icon(&c, 10, 258, 16, icon_cd);
     gui_text(&c, 32, 258, "CD-ROM", gui_rgb(0, 0, 0), gui_rgb(210, 210, 210), 1);
+    int my = 284;
+    for (int i = 0; i < u_mount_count && my + 18 < FM_H - 24; i++) {
+        if (streq(u_mounts_list[i].path, "/")) continue;
+        gui_draw_icon(&c, 10, my, 16, icon_drive);
+        draw_text_ellipsis(&c, 32, my, 92, u_mounts_list[i].dev,
+                           gui_rgb(0, 0, 0), gui_rgb(210, 210, 210));
+        my += 24;
+    }
     /* 文件区 */
     int lx = 132, lw = FM_W - 214 - 132;
     if (view_mode == FM_VIEW_ICONS) {
@@ -1090,6 +1106,14 @@ static void sidebar_click(int x, int y) {
     else if (y >= 164 && y < 194) go_dir("/", 1);
     else if (y >= 224 && y < 254) message_box("Floppy A:", "No disk in drive A:");
     else if (y >= 254 && y < 284) message_box("CD-ROM", "No media in CD-ROM");
+    else {
+        int my = 284;
+        for (int i = 0; i < u_mount_count; i++) {
+            if (streq(u_mounts_list[i].path, "/")) continue;
+            if (y >= my && y < my + 22) { go_dir(u_mounts_list[i].path, 1); return; }
+            my += 24;
+        }
+    }
 }
 
 static void dialog_click(int x, int y) {
@@ -1272,6 +1296,9 @@ static void handle_event(gui_event_t* ev) {
 int user_main(void) {
     if (gui_window_create(&win, FM_W, FM_H, "My Computer") != 0) u_exit(10);
     image_init();
+    u_mount_count = (int)u_mounts(u_mounts_list, U_MOUNT_MAX);
+    if (u_mount_count < 0) u_mount_count = 0;
+    if (u_mount_count > U_MOUNT_MAX) u_mount_count = U_MOUNT_MAX;
     history_pos = -1;
     history_count = 0;
     go_dir("/", 1);
